@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Сбербанк - Админ панель</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div id="app">
+        <header>
+            <h1>🏦 СБЕРБАНК - АДМИН ПАНЕЛЬ</h1>
+            <div class="stats-bar">
+                <span>💳 Карт: <span id="cardsCount">0</span></span>
+                <span>💰 Баланс: <span id="totalBalance">0</span> ₽</span>
+                <span>🖥️ Терминалов: <span id="activeTerms">0</span></span>
+                <span>🚨 Инкассация: <span id="needCollect">0</span></span>
+                <span>📨 Жалоб: <span id="reportsCount">0</span></span>
+            </div>
+        </header>
+
+        <main>
+            <!-- КАРТЫ -->
+            <section class="block cards-block">
+                <h2>💳 КАРТЫ</h2>
+                <div id="cardsList" class="grid-list"></div>
+                <div class="actions">
+                    <input type="text" id="cardNumberInput" placeholder="Номер карты">
+                    <button onclick="blockCard()" class="danger-btn">🔒 Заблокировать</button>
+                    <button onclick="unblockCard()" class="success-btn">🔓 Разблокировать</button>
+                </div>
+            </section>
+
+            <!-- ПЕРЕВОДЫ -->
+            <section class="block transfer-block">
+                <h2>💸 ПЕРЕВОДЫ</h2>
+                <div class="transfer-form">
+                    <input type="text" id="fromCard" placeholder="С карты (номер)">
+                    <input type="text" id="toCard" placeholder="На карту (номер)">
+                    <input type="number" id="amount" placeholder="Сумма">
+                    <button onclick="makeTransfer()" class="transfer-btn">Перевести</button>
+                </div>
+                <div id="transferResult"></div>
+            </section>
+
+            <!-- ТЕРМИНАЛЫ -->
+            <section class="block terminals-block">
+                <h2>🖥️ ТЕРМИНАЛЫ</h2>
+                <div id="terminalsList" class="grid-list"></div>
+                <div class="actions">
+                    <input type="text" id="termControlId" placeholder="ID терминала (SBR-ATM-001)">
+                    <button onclick="blockTerminal()" class="danger-btn">🚫 Заблокировать</button>
+                    <button onclick="unblockTerminal()" class="success-btn">✅ Разблокировать</button>
+                    <button onclick="collectCash()" class="collect-btn">💰 Инкассация</button>
+                </div>
+                <div id="terminalControlResult"></div>
+            </section>
+
+            <!-- ОБНУЛЕНИЕ БАЛАНСА -->
+            <section class="block reset-balance-block">
+                <h2>🔄 ОБНУЛЕНИЕ БАЛАНСА</h2>
+                <div class="actions">
+                    <input type="text" id="resetCardNumber" placeholder="Номер карты">
+                    <button onclick="resetBalance()" class="reset-btn">⚠️ ОБНУЛИТЬ</button>
+                </div>
+                <div id="resetResult"></div>
+            </section>
+
+            <!-- ОТПРАВКА ЖАЛОБЫ -->
+            <section class="block report-block">
+                <h2>📨 ОТПРАВИТЬ ЖАЛОБУ</h2>
+                <div class="report-form">
+                    <input type="text" id="reportFromCard" placeholder="Ваша карта">
+                    <input type="text" id="reportToCard" placeholder="На кого жалоба (карта/терминал)">
+                    <input type="text" id="reportReason" placeholder="Причина жалобы">
+                    <input type="number" id="reportAmount" placeholder="Сумма ущерба" value="0">
+                    <button onclick="sendReport()" class="report-btn">📨 ОТПРАВИТЬ</button>
+                </div>
+                <div id="reportResult"></div>
+            </section>
+
+            <!-- ИСТОРИЯ -->
+            <section class="block history-block">
+                <h2>📜 ИСТОРИЯ</h2>
+                <div id="historyList" class="history-list"></div>
+            </section>
+
+            <!-- ЖАЛОБЫ -->
+            <section class="block reports-block">
+                <h2>📨 ВСЕ ЖАЛОБЫ</h2>
+                <div id="reportsList" class="history-list"></div>
+            </section>
+        </main>
+
+        <footer>
+            <span>© 2026 Сбербанк Симулятор | Все данные локальны</span>
+            <span id="updateTime"></span>
+        </footer>
+    </div>
+
+    <script>
+        async function loadData() {
+            const resp = await fetch('/api/dashboard');
+            const data = await resp.json();
+            
+            console.log('📨 ДАННЫЕ С СЕРВЕРА:', data);
+            console.log('📨 ЖАЛОБЫ:', data.reports);
+            
+            // Карты
+            const cardsList = document.getElementById('cardsList');
+            cardsList.innerHTML = data.cards.map(c => `
+                <div class="card-item ${c.blocked ? 'blocked' : ''}">
+                    <strong>${c.number}</strong> | ${c.owner} | ${c.balance.toFixed(2)} ₽ ${c.blocked ? '🚫 ЗАБЛОКИРОВАНА' : '✅ АКТИВНА'}
+                </div>
+            `).join('');
+            
+            document.getElementById('cardsCount').textContent = data.stats.cards_count;
+            document.getElementById('totalBalance').textContent = data.stats.total_balance.toFixed(0);
+            
+            // Терминалы
+            const termsList = document.getElementById('terminalsList');
+            termsList.innerHTML = data.terminals.map(t => `
+                <div class="term-item ${t.status === 'active' ? 'active' : 'blocked'}">
+                    ${t.id} | ${t.address} | ${t.status} | 💰 ${t.cash.toFixed(0)} ₽ ${t.need_collect ? '🚨 ИНКАССАЦИЯ' : ''}
+                </div>
+            `).join('');
+            
+            document.getElementById('activeTerms').textContent = data.stats.active_terminals;
+            document.getElementById('needCollect').textContent = data.stats.need_collect;
+            document.getElementById('reportsCount').textContent = data.stats.reports_count;
+            
+            // История
+            const historyList = document.getElementById('historyList');
+            historyList.innerHTML = data.history.slice(0, 20).map(h => `
+                <div class="history-item">
+                    <span>${h.time || 'неизвестно'}</span>
+                    <span>${h.operation || 'операция'}</span>
+                    <span>${h.amount || 0} ₽</span>
+                    <span class="${h.status === 'Успешно' ? 'success' : 'error'}">${h.status || 'OK'}</span>
+                </div>
+            `).join('');
+            
+            // ===== ЖАЛОБЫ =====
+            const reportsList = document.getElementById('reportsList');
+            
+            if (data.reports && data.reports.length > 0) {
+                console.log(`📨 ОТОБРАЖАЕМ ${data.reports.length} ЖАЛОБ`);
+                reportsList.innerHTML = data.reports.map(r => `
+                    <div class="history-item" style="border-left: 3px solid #ff6600; padding-left: 10px;">
+                        <span>${r.time || 'неизвестно'}</span>
+                        <span>${r.from} → ${r.to}</span>
+                        <span style="color: #ff8800;">${r.reason || 'Без причины'}</span>
+                        <span style="color: #ff4444;">${r.amount || 0} ₽</span>
+                    </div>
+                `).join('');
+            } else {
+                console.log('📨 ЖАЛОБ НЕТ');
+                reportsList.innerHTML = '<div style="padding: 20px; text-align: center; color: #666;">📭 Жалоб пока нет</div>';
+            }
+            
+            document.getElementById('updateTime').textContent = `Обновлено: ${new Date().toLocaleTimeString()}`;
+        }
+
+        // --- ПЕРЕВОД ---
+        async function makeTransfer() {
+            const from = document.getElementById('fromCard').value;
+            const to = document.getElementById('toCard').value;
+            const amount = document.getElementById('amount').value;
+            
+            if (!from || !to || !amount) {
+                document.getElementById('transferResult').textContent = '❌ Заполните все поля!';
+                return;
+            }
+            
+            const resp = await fetch('/api/transfer', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({from_card: from, to_card: to, amount: parseFloat(amount)})
+            });
+            const result = await resp.json();
+            document.getElementById('transferResult').textContent = result.success ? '✅ ' + result.message : '❌ ' + result.error;
+            loadData();
+        }
+
+        // --- БЛОКИРОВКА КАРТ ---
+        async function blockCard() {
+            const num = document.getElementById('cardNumberInput').value;
+            if (!num) { alert('Введите номер карты!'); return; }
+            
+            const resp = await fetch('/api/block_card', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({card_number: num})
+            });
+            const result = await resp.json();
+            alert(result.message || result.error);
+            loadData();
+        }
+
+        async function unblockCard() {
+            const num = document.getElementById('cardNumberInput').value;
+            if (!num) { alert('Введите номер карты!'); return; }
+            
+            const resp = await fetch('/api/unblock_card', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({card_number: num})
+            });
+            const result = await resp.json();
+            alert(result.message || result.error);
+            loadData();
+        }
+
+        // --- БЛОКИРОВКА ТЕРМИНАЛОВ ---
+        async function blockTerminal() {
+            const id = document.getElementById('termControlId').value;
+            if (!id) { alert('Введите ID терминала!'); return; }
+            
+            const resp = await fetch('/api/block_terminal', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({terminal_id: id, reason: 'Нарушение правил'})
+            });
+            const result = await resp.json();
+            document.getElementById('terminalControlResult').textContent = result.message || result.error;
+            loadData();
+        }
+
+        async function unblockTerminal() {
+            const id = document.getElementById('termControlId').value;
+            if (!id) { alert('Введите ID терминала!'); return; }
+            
+            const resp = await fetch('/api/unblock_terminal', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({terminal_id: id})
+            });
+            const result = await resp.json();
+            document.getElementById('terminalControlResult').textContent = result.message || result.error;
+            loadData();
+        }
+
+        // --- ИНКАССАЦИЯ ---
+        async function collectCash() {
+            const id = document.getElementById('termControlId').value;
+            if (!id) { alert('Введите ID терминала!'); return; }
+            
+            const resp = await fetch('/api/collect_cash', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({terminal_id: id})
+            });
+            const result = await resp.json();
+            document.getElementById('terminalControlResult').textContent = result.message || result.error;
+            loadData();
+        }
+
+        // --- ОБНУЛЕНИЕ БАЛАНСА ---
+        async function resetBalance() {
+            const num = document.getElementById('resetCardNumber').value;
+            if (!num) { alert('Введите номер карты!'); return; }
+            
+            if (!confirm(`⚠️ ВНИМАНИЕ! Вы уверены, что хотите обнулить баланс карты ${num}?`)) return;
+            
+            const resp = await fetch('/api/reset_balance', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({card_number: num})
+            });
+            const result = await resp.json();
+            document.getElementById('resetResult').textContent = result.message || result.error;
+            loadData();
+        }
+
+        // --- ОТПРАВКА ЖАЛОБЫ ---
+        async function sendReport() {
+            const from = document.getElementById('reportFromCard').value;
+            const to = document.getElementById('reportToCard').value;
+            const reason = document.getElementById('reportReason').value;
+            const amount = document.getElementById('reportAmount').value;
+            
+            if (!from || !to) {
+                document.getElementById('reportResult').textContent = '❌ Заполните все поля!';
+                return;
+            }
+            
+            const resp = await fetch('/api/send_report', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    from_card: from,
+                    to_card: to,
+                    reason: reason || 'Без причины',
+                    amount: parseFloat(amount) || 0
+                })
+            });
+            const result = await resp.json();
+            document.getElementById('reportResult').textContent = result.message || result.error;
+            loadData();
+        }
+
+        setInterval(loadData, 5000);
+        loadData();
+    </script>
+</body>
+</html>
+</html>
